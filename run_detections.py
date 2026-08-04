@@ -384,7 +384,6 @@ disp_layout = VStack(
 display_image = disp_layout.render(h=display_size_px, w=display_size_px)
 render_side = "h" if display_image.shape[1] > display_image.shape[0] else "w"
 render_limit_dict = {render_side: display_size_px}
-min_display_size_px = disp_layout._rdr.limits.min_h if render_side == "h" else disp_layout._rdr.limits.min_w
 
 # Set up hidden state (using UI element for convenience) to manage transistion in/out of text mode
 hidden_text_state = ToggleButton("hidden")
@@ -427,10 +426,6 @@ print(
     "Use [, ] brackets to adjust encoding size (heavy!)",
     sep="\n",
 )
-
-# For clarity, some additional keypress codes
-KEY_ZOOM_IN = ord("=")
-KEY_ZOOM_OUT = ord("-")
 
 # Set up data used in display loop
 ref_hw = get_image_hw_for_max_side_length(input_ref_image_bgr, max_side_length=max(800, display_size_px))
@@ -742,13 +737,10 @@ try:
         if req_break:
             break
 
-        # Scale display size up when pressing +/- keys
-        if keypress == KEY_ZOOM_IN:
-            display_size_px = min(display_size_px + 50, 10000)
-            render_limit_dict = {render_side: display_size_px}
-        if keypress == KEY_ZOOM_OUT:
-            display_size_px = max(display_size_px - 50, min_display_size_px)
-            render_limit_dict = {render_side: display_size_px}
+        # Handle native window resizes & +/- zoom keys (contents fill the window)
+        render_limit_dict = window.update_fill_render_dict(
+            render_limit_dict, keypress, (disp_layout._rdr.limits.min_w, disp_layout._rdr.limits.min_h)
+        )
 
         # Handle saving
         if save_btn.read():

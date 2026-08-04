@@ -323,7 +323,6 @@ disp_layout = VStack(
 display_image = disp_layout.render(h=display_size_px, w=display_size_px)
 render_side = "h" if display_image.shape[1] > display_image.shape[0] else "w"
 render_limit_dict = {render_side: display_size_px}
-min_display_size_px = disp_layout._rdr.limits.min_h if render_side == "h" else disp_layout._rdr.limits.min_w
 
 # Load initial prompts, if provided
 have_init_prompts, init_prompts_dict = load_init_prompts(init_prompts_path)
@@ -352,10 +351,6 @@ window.attach_keypress_callback("c", ui_elems.tools.clear.click)
 # Add toggle for mask hinting if needed
 if use_mask_hint:
     window.attach_keypress_callback("m", mask_hint_btn.toggle)
-
-# For clarity, some additional keypress codes
-KEY_ZOOM_IN = ord("=")
-KEY_ZOOM_OUT = ord("-")
 
 # Set up helper objects for managing display/mask data
 base_img_maker = ReusableBaseImage(input_image_bgr)
@@ -442,13 +437,10 @@ try:
         if req_break:
             break
 
-        # Scale display size up when pressing +/- keys
-        if keypress == KEY_ZOOM_IN:
-            display_size_px = min(display_size_px + 50, 10000)
-            render_limit_dict = {render_side: display_size_px}
-        if keypress == KEY_ZOOM_OUT:
-            display_size_px = max(display_size_px - 50, min_display_size_px)
-            render_limit_dict = {render_side: display_size_px}
+        # Handle native window resizes & +/- zoom keys (contents fill the window)
+        render_limit_dict = window.update_fill_render_dict(
+            render_limit_dict, keypress, (disp_layout._rdr.limits.min_w, disp_layout._rdr.limits.min_h)
+        )
 
         # Save data
         if save_btn.read():

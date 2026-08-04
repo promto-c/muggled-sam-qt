@@ -308,7 +308,6 @@ disp_layout = VStack(
 )
 render_side = "h"
 render_limit_dict = {render_side: display_size_px}
-min_display_size_px = 250
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -336,10 +335,6 @@ window.attach_keypress_callback("h", masks_a_constraint.next)
 window.attach_keypress_callback("u", masks_b_constraint.previous)
 window.attach_keypress_callback("j", masks_b_constraint.next)
 window.attach_keypress_callback("s", save_btn.click)
-
-# For clarity, some additional keypress codes
-KEY_ZOOM_IN = ord("=")
-KEY_ZOOM_OUT = ord("-")
 
 # Initialize values needed on first run
 side_select = "a"
@@ -474,13 +469,10 @@ try:
         if req_break:
             break
 
-        # Scale display size up when pressing +/- keys
-        if keypress == KEY_ZOOM_IN:
-            display_size_px = min(display_size_px + 50, 10000)
-            render_limit_dict = {render_side: display_size_px}
-        if keypress == KEY_ZOOM_OUT:
-            display_size_px = max(display_size_px - 50, min_display_size_px)
-            render_limit_dict = {render_side: display_size_px}
+        # Handle native window resizes & +/- zoom keys (contents fill the window)
+        render_limit_dict = window.update_fill_render_dict(
+            render_limit_dict, keypress, (disp_layout._rdr.limits.min_w, disp_layout._rdr.limits.min_h)
+        )
 
         # Save data
         if save_btn.read():

@@ -43,8 +43,24 @@ class DisplayWindow:
         self._keypress_callbacks_dict: dict[int, callable] = {}
 
         # Fill in blank image to begin (otherwise errors before first image can cause UI to freeze!)
-        cv2.namedWindow(self.title, flags=cv2.WINDOW_GUI_NORMAL | cv2.WINDOW_AUTOSIZE)
-        self.show(np.zeros((50, 50, 3), dtype=np.uint8), 100)
+        # Note: WINDOW_AUTOSIZE is intentionally omitted to allow native window resize
+        # Note: WINDOW_FREERATIO is required so that the displayed image fills the window
+        # client area (and getWindowImageRect reports the full client size). Without it,
+        # windows default to keeping the image aspect ratio (letterboxing) on resize!
+        cv2.namedWindow(self.title, flags=cv2.WINDOW_GUI_NORMAL | cv2.WINDOW_FREERATIO)
+        # Some backends ignore the namedWindow flag, so also set the aspect-ratio property directly
+        try:
+            cv2.setWindowProperty(self.title, cv2.WND_PROP_ASPECT_RATIO, cv2.WINDOW_FREERATIO)
+        except (cv2.error, AttributeError):
+            pass
+        init_img = np.zeros((50, 50, 3), dtype=np.uint8)
+        cv2.imshow(self.title, init_img)
+        cv2.waitKey(1)
+
+        # Track window client-area dimensions for resize detection
+        # -> Starts as None so the first real image will trigger an initial resizeWindow() call
+        self._prev_window_rect: tuple[int, int, int, int] | None = None
+        self._window_resized_flag: bool = False
 
     def limit_threading(self, thread_limit=1):
         """
@@ -56,6 +72,14 @@ class DisplayWindow:
 
     def move(self, x, y):
         cv2.moveWindow(self.title, x, y)
+        return self
+
+    def resize(self, w, h):
+        """Best-effort resize of the native window (client area) size"""
+        try:
+            cv2.resizeWindow(self.title, int(w), int(h))
+        except cv2.error:
+            pass
         return self
 
     def add_trackbar(self, trackbar_name, max_value, initial_value=0):
@@ -121,9 +145,28 @@ class DisplayWindow:
             time_elapsed_ms = curr_ms - self._last_display_ms
             frame_delay_ms = max(self._frame_delay_ms - time_elapsed_ms, 1)
 
+        # On first real image, resize window to match rendered image size
+        if self._prev_window_rect is None:
+            img_h, img_w = image.shape[:2]
+            if img_h > 50 or img_w > 50:
+                cv2.resizeWindow(self.title, img_w, img_h)
+
         cv2.imshow(self.title, image)
         keypress = cv2.waitKey(int(frame_delay_ms)) & 0xFF
         self._last_display_ms = int(1000 * perf_counter())
+
+        # Detect native window resize (e.g. user dragged window border)
+        try:
+            curr_rect = cv2.getWindowImageRect(self.title)
+            if curr_rect is not None and len(curr_rect) == 4:
+                if self._prev_window_rect is not None:
+                    pw, ph = self._prev_window_rect[2], self._prev_window_rect[3]
+                    cw, ch = curr_rect[2], curr_rect[3]
+                    if (pw, ph) != (cw, ch) and (cw, ch) != (0, 0):
+                        self._window_resized_flag = True
+                self._prev_window_rect = curr_rect
+        except cv2.error:
+            pass
 
         # Run keypress callbacks
         request_close = False
@@ -136,6 +179,66 @@ class DisplayWindow:
             pass
 
         return request_close, keypress
+
+    def get_image_rect(self) -> tuple[int, int, int, int] | None:
+        """
+        Get the current window image display area: (x, y, width, height)
+        Returns None if no image has been shown yet / rect is unavailable.
+        """
+        return self._prev_window_rect
+
+    def check_resized(self) -> bool:
+        """
+        Check if the native window was resized since the last call.
+        Resets the internal flag after reading, so subsequent calls
+        return False until another resize occurs.
+        """
+        was_resized = self._window_resized_flag
+        self._window_resized_flag = False
+        return was_resized
+
+    def update_fill_render_dict(self, render_limit_dict: dict, keypress: int = 0, min_size_wh=(0, 0)) -> dict:
+        """
+        Centralized handling of native window resizes and +/- zoom keypresses.
+
+        Call this once per frame, after the window has been shown. If the native
+        window was resized (e.g. dragging the border) or the zoom keys ('+'/'-')
+        were pressed, this returns updated render keyword arguments which fill
+        the window's current client size, i.e.:
+            {"h": win_h, "w": win_w, "stretch": True}
+        Otherwise, the given render_limit_dict is returned unchanged.
+
+        The 'min_size_wh' argument should be the minimum (width, height) size
+        allowed when zooming out (typically the layout's minimum sizing).
+        """
+
+        # Handle native window resize (dragging window border)
+        updated_dict = render_limit_dict
+        if self.check_resized():
+            fill_kwargs = self._get_fill_render_kwargs()
+            if fill_kwargs is not None:
+                updated_dict = fill_kwargs
+
+        # Handle +/- zoom keypresses (resize the window itself, then fill it)
+        is_zoom_in, is_zoom_out = keypress == KEY.ZOOM_IN, keypress == KEY.ZOOM_OUT
+        if is_zoom_in or is_zoom_out:
+            win_rect = self.get_image_rect()
+            if win_rect is not None:
+                win_w, win_h = win_rect[2:4]
+                zoom_delta = 50 if is_zoom_in else -50
+                min_w, min_h = min_size_wh
+                new_w, new_h = max(win_w + zoom_delta, min_w), max(win_h + zoom_delta, min_h)
+                self.resize(new_w, new_h)
+                updated_dict = {"h": new_h, "w": new_w, "stretch": True}
+
+        return updated_dict
+
+    def _get_fill_render_kwargs(self) -> dict | None:
+        """Returns render kwargs which fill the window's current client size, or None if unavailable"""
+        win_rect = self.get_image_rect()
+        if win_rect is None or win_rect[2] < 1 or win_rect[3] < 1:
+            return None
+        return {"h": win_rect[3], "w": win_rect[2], "stretch": True}
 
     def imshow(self, image):
         """Wrapper around opencv imshow, fills in 'winname' with the window title"""
@@ -260,6 +363,9 @@ class KEY:
     BACKSPACE = 8
     SPACEBAR = ord(" ")
     TAB = ord("\t")
+
+    ZOOM_IN = ord("=")
+    ZOOM_OUT = ord("-")
 
     SHIFT = 225
     ALT = 233
