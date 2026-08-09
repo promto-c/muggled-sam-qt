@@ -18,6 +18,8 @@ class DisplayWindow:
     """Class used to manage opencv window, mostly to make trackbars & callbacks easier to organize"""
 
     WINDOW_CLOSE_KEYS_SET = {ord("q"), 27}  # q, esc
+    DEFAULT_RESIZE_STEP_PX = 50
+    DEFAULT_MAX_SIZE_WH = (10000, 10000)
 
     def __init__(self, window_title, display_fps=60, limit_threading=True):
 
@@ -180,12 +182,11 @@ class DisplayWindow:
 
         return request_close, keypress
 
-    def get_image_rect(self) -> tuple[int, int, int, int] | None:
-        """
-        Get the current window image display area: (x, y, width, height)
-        Returns None if no image has been shown yet / rect is unavailable.
-        """
-        return self._prev_window_rect
+    def get_size(self) -> tuple[int, int] | None:
+        """Get the current client-area size as ``(width, height)``, if available."""
+        if self._prev_window_rect is None or self._prev_window_rect[2] < 1 or self._prev_window_rect[3] < 1:
+            return
+        return self._prev_window_rect[2], self._prev_window_rect[3]
 
     def check_resized(self) -> bool:
         """
@@ -197,48 +198,61 @@ class DisplayWindow:
         self._window_resized_flag = False
         return was_resized
 
+    def update_size(
+        self,
+        keypress: int = 0,
+        min_size_wh: tuple[int, int] = (0, 0),
+        max_size_wh: tuple[int, int] = DEFAULT_MAX_SIZE_WH,
+        resize_step_px: int = DEFAULT_RESIZE_STEP_PX,
+    ) -> tuple[int, int] | None:
+        """
+        Handle native resize events and +/- size keypresses.
+
+        Returns the new client-area ``(width, height)`` when the window size
+        should be reflected by the caller, otherwise returns ``None``.
+
+        This method only manages window sizing. It intentionally does not know
+        how the caller renders its contents, so render policy stays outside of
+        ``DisplayWindow``.
+        """
+        was_resized = self.check_resized()
+        current_size = self.get_size()
+        if not current_size:
+            return
+
+        is_zoom_in = keypress == KEY.ZOOM_IN
+        is_zoom_out = keypress == KEY.ZOOM_OUT
+        if not (is_zoom_in or is_zoom_out):
+            return current_size if was_resized else None
+
+        min_w, min_h = min_size_wh
+        max_w, max_h = max_size_wh
+        win_w, win_h = current_size
+        resize_delta = resize_step_px if is_zoom_in else -resize_step_px
+        new_size = (
+            min(max(win_w + resize_delta, min_w), max_w),
+            min(max(win_h + resize_delta, min_h), max_h),
+        )
+
+        if new_size != current_size:
+            self.resize(*new_size)
+            return new_size
+
+        return current_size if was_resized else None
+
     def update_fill_render_dict(self, render_limit_dict: dict, keypress: int = 0, min_size_wh=(0, 0)) -> dict:
         """
-        Centralized handling of native window resizes and +/- zoom keypresses.
+        Compatibility helper for callers rendering with ``h/w/stretch`` kwargs.
 
-        Call this once per frame, after the window has been shown. If the native
-        window was resized (e.g. dragging the border) or the zoom keys ('+'/'-')
-        were pressed, this returns updated render keyword arguments which fill
-        the window's current client size, i.e.:
-            {"h": win_h, "w": win_w, "stretch": True}
-        Otherwise, the given render_limit_dict is returned unchanged.
-
-        The 'min_size_wh' argument should be the minimum (width, height) size
-        allowed when zooming out (typically the layout's minimum sizing).
+        Prefer :meth:`update_size` in new code so ``DisplayWindow`` remains
+        independent of renderer-specific keyword arguments.
         """
+        window_size = self.update_size(keypress, min_size_wh=min_size_wh)
+        if window_size is None:
+            return render_limit_dict
 
-        # Handle native window resize (dragging window border)
-        updated_dict = render_limit_dict
-        if self.check_resized():
-            fill_kwargs = self._get_fill_render_kwargs()
-            if fill_kwargs is not None:
-                updated_dict = fill_kwargs
-
-        # Handle +/- zoom keypresses (resize the window itself, then fill it)
-        is_zoom_in, is_zoom_out = keypress == KEY.ZOOM_IN, keypress == KEY.ZOOM_OUT
-        if is_zoom_in or is_zoom_out:
-            win_rect = self.get_image_rect()
-            if win_rect is not None:
-                win_w, win_h = win_rect[2:4]
-                zoom_delta = 50 if is_zoom_in else -50
-                min_w, min_h = min_size_wh
-                new_w, new_h = max(win_w + zoom_delta, min_w), max(win_h + zoom_delta, min_h)
-                self.resize(new_w, new_h)
-                updated_dict = {"h": new_h, "w": new_w, "stretch": True}
-
-        return updated_dict
-
-    def _get_fill_render_kwargs(self) -> dict | None:
-        """Returns render kwargs which fill the window's current client size, or None if unavailable"""
-        win_rect = self.get_image_rect()
-        if win_rect is None or win_rect[2] < 1 or win_rect[3] < 1:
-            return None
-        return {"h": win_rect[3], "w": win_rect[2], "stretch": True}
+        win_w, win_h = window_size
+        return {"h": win_h, "w": win_w, "stretch": True}
 
     def imshow(self, image):
         """Wrapper around opencv imshow, fills in 'winname' with the window title"""
