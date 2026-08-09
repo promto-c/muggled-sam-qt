@@ -594,8 +594,8 @@ disp_layout = VStack(
 # Render out an image with a target size, to figure out which side we should limit when rendering
 display_size_px = arg_display_size_px
 display_image = disp_layout.render(h=display_size_px, w=display_size_px)
-render_limit_dict = {"h": display_size_px}
-min_display_size_px = min(400, disp_layout._rdr.limits.min_h, arg_display_size_px)
+render_side = "h"
+render_limit_dict = {render_side: display_size_px}
 
 # Create hidden controls (easier to bind to keypresses this way)
 hidden_box_prompt_mode_btn = ToggleButton("Box prompt mode", default_state=False)
@@ -673,10 +673,6 @@ window.attach_keypress_callback("2", hidden_mask_idx_btns_list[1].click)
 window.attach_keypress_callback("3", hidden_mask_idx_btns_list[2].click)
 window.attach_keypress_callback("4", hidden_mask_idx_btns_list[3].click)
 window.attach_keypress_callback(KEY.TAB, hidden_box_prompt_mode_btn.toggle)
-
-# For clarity, some additional keypress codes
-KEY_ZOOM_IN = ord("=")
-KEY_ZOOM_OUT = ord("-")
 
 # Some feedback
 print(
@@ -968,13 +964,10 @@ try:
         if req_break:
             break
 
-        # Scale display size up when pressing +/- keys
-        if keypress == KEY_ZOOM_IN:
-            display_size_px = min(display_size_px + 50, 10000)
-            render_limit_dict = {"h": display_size_px}
-        if keypress == KEY_ZOOM_OUT:
-            display_size_px = max(display_size_px - 50, min_display_size_px)
-            render_limit_dict = {"h": display_size_px}
+        # Handle native window resizes & +/- zoom keys (contents fill the window)
+        render_limit_dict = window.update_fill_render_dict(
+            keypress, disp_layout._rdr.limits.min_w, disp_layout._rdr.limits.min_h
+        )
 
         # Save current training weights
         if need_save_to_disk:

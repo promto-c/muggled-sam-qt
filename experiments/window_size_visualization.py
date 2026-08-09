@@ -326,9 +326,6 @@ window.attach_keypress_callback("c", ui_elems.tools.clear.click)
 window.attach_keypress_callback(KEY.TAB, display_constraint.next)
 window.attach_keypress_callback("b", show_binary_btn.toggle)
 
-# For clarity, some additional keypress codes
-KEY_ZOOM_OUT, KEY_ZOOM_IN = ord("-"), ord("=")
-
 # Set up helper object for re-using an image scaled to match display sizing
 img_bgr_cache = ReusableBaseImage(full_image_bgr)
 
@@ -343,6 +340,7 @@ is_show_preds = False
 is_show_binary = False
 
 # *** Main display loop ***
+render_limit_dict = {"h": display_size_px}
 try:
     while True:
 
@@ -433,16 +431,15 @@ try:
         # Render final output
         ui_elems.olays.polygon.set_polygons(None if (is_show_preds or is_show_binary) else mask_contours_norm)
         ui_elems.image.set_image(disp_img)
-        display_image = disp_layout.render(h=display_size_px)
+        display_image = disp_layout.render(**render_limit_dict)
         req_break, keypress = window.show(display_image)
         if req_break:
             break
 
-        # Scale display size up when pressing +/- keys
-        if keypress == KEY_ZOOM_IN:
-            display_size_px = min(display_size_px + 50, 10000)
-        if keypress == KEY_ZOOM_OUT:
-            display_size_px = max(display_size_px - 50, 250)
+        # Handle native window resizes & +/- zoom keys (contents fill the window)
+        render_limit_dict = window.update_fill_render_dict(
+            keypress, disp_layout._rdr.limits.min_w, disp_layout._rdr.limits.min_h
+        )
 
         pass
 

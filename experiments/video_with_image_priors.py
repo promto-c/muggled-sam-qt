@@ -266,7 +266,6 @@ imgseg_layout = VStack(
 display_image = imgseg_layout.render(h=display_size_px, w=display_size_px)
 render_side = "h" if display_image.shape[1] > display_image.shape[0] else "w"
 render_limit_dict = {render_side: display_size_px}
-min_display_size_px = imgseg_layout._rdr.limits.min_h if render_side == "h" else imgseg_layout._rdr.limits.min_w
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -282,10 +281,6 @@ uictrl.attach_arrowkey_callbacks(window)
 
 # Keypress for clearing prompts
 window.attach_keypress_callback("c", ui_elems.tools.clear.click)
-
-# For clarity, some additional keypress codes
-KEY_ZOOM_IN = ord("=")
-KEY_ZOOM_OUT = ord("-")
 
 # Set up helper objects for managing display/mask data
 base_img_maker = ReusableBaseImage(full_image_bgr)
@@ -364,13 +359,10 @@ try:
         if req_break:
             break
 
-        # Scale display size up when pressing +/- keys
-        if keypress == KEY_ZOOM_IN:
-            display_size_px = min(display_size_px + 50, 10000)
-            render_limit_dict = {render_side: display_size_px}
-        if keypress == KEY_ZOOM_OUT:
-            display_size_px = max(display_size_px - 50, min_display_size_px)
-            render_limit_dict = {render_side: display_size_px}
+        # Handle native window resizes & +/- zoom keys (contents fill the window)
+        render_limit_dict = window.update_fill_render_dict(
+            keypress, imgseg_layout._rdr.limits.min_w, imgseg_layout._rdr.limits.min_h
+        )
 
         pass
 
@@ -519,13 +511,10 @@ try:
         if req_break:
             break
 
-        # Scale display size up when pressing +/- keys
-        if keypress == KEY_ZOOM_IN:
-            display_size_px = min(display_size_px + 50, 10000)
-            render_limit_dict = {render_side: display_size_px}
-        if keypress == KEY_ZOOM_OUT:
-            display_size_px = max(display_size_px - 50, min_display_size_px)
-            render_limit_dict = {render_side: display_size_px}
+        # Handle native window resizes & +/- zoom keys (contents fill the window)
+        render_limit_dict = window.update_fill_render_dict(
+            keypress, vidseg_layout._rdr.limits.min_w, vidseg_layout._rdr.limits.min_h
+        )
 
         # Updates playback indicator & allows for adjusting playback
         playback_slider.update(frame_idx)

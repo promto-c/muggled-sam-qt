@@ -569,9 +569,6 @@ window.attach_keypress_callback("'", version_select_slider.increment)
 window.attach_keypress_callback(",", encoding_select_slider.decrement)
 window.attach_keypress_callback(".", encoding_select_slider.increment)
 
-# For clarity, some additional keypress codes
-KEY_ZOOM_OUT, KEY_ZOOM_IN = ord("-"), ord("=")
-
 # Pre-compute upper image scaling targets (this is just for display efficiency in case we get overly large input images)
 disp_hw_a = get_image_hw_for_max_height(image_bgr_a, max_height_px=display_size_px)
 disp_hw_b = get_image_hw_for_max_height(image_bgr_b, max_height_px=display_size_px)
@@ -584,6 +581,7 @@ mask_contours_norm = None
 sim_img_uint8 = image_bgr_b * 0
 
 # *** Main display loop ***
+render_limit_dict = {"h": display_size_px}
 try:
     while True:
 
@@ -706,16 +704,15 @@ try:
             comp_img_elem.set_image(sim_img_uint8 if show_similarity else comp_image_bgr)
 
         # Render final output
-        display_image = disp_layout.render(h=display_size_px)
+        display_image = disp_layout.render(**render_limit_dict)
         req_break, keypress = window.show(display_image)
         if req_break:
             break
 
-        # Scale display size up when pressing +/- keys
-        if keypress == KEY_ZOOM_IN:
-            display_size_px = min(display_size_px + 50, 10000)
-        if keypress == KEY_ZOOM_OUT:
-            display_size_px = max(display_size_px - 50, 250)
+        # Handle native window resizes & +/- zoom keys (contents fill the window)
+        render_limit_dict = window.update_fill_render_dict(
+            keypress, disp_layout._rdr.limits.min_w, disp_layout._rdr.limits.min_h
+        )
 
         pass
 

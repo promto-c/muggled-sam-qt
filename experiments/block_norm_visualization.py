@@ -355,10 +355,6 @@ window.attach_keypress_callback(KEY.DOWN_ARROW, norm_constraint.next)
 window.attach_keypress_callback(KEY.TAB, show_norm_btn.toggle)
 window.attach_keypress_callback("g", norm_grid.transpose)
 
-# For clarity, some additional keypress codes for controlling display size
-KEY_ZOOM_IN = ord("=")
-KEY_ZOOM_OUT = ord("-")
-
 # Set up values that may not be set until hitting conditionals otherwise
 channel_idx = 0
 result_select = captures[0]
@@ -423,6 +419,11 @@ try:
         if req_break:
             break
 
+        # Handle native window resizes & +/- zoom keys (contents fill the window)
+        render_limit_dict = window.update_fill_render_dict(
+            keypress, disp_layout._rdr.limits.min_w, disp_layout._rdr.limits.min_h
+        )
+
         # Handle channel change on left/right arrow
         # -> It's possible for different layers to have different channel counts (e.g. on SAMv2),
         #    so inc/decrementing the channel slider by 1 doesn't always work nicely. Here, we
@@ -437,13 +438,6 @@ try:
             channel_as_0to1 = next_channel_idx / max_allowable_channel_idx
             channel_slider.set(channel_as_0to1, use_as_default_value=False)
 
-        # Scale display size up when pressing +/- keys
-        if keypress == KEY_ZOOM_IN:
-            display_size_px = min(display_size_px + 50, 10000)
-            render_limit_dict = {"h": display_size_px}
-        if keypress == KEY_ZOOM_OUT:
-            display_size_px = max(display_size_px - 50, 250)
-            render_limit_dict = {"h": display_size_px}
 
 except KeyboardInterrupt:
     print("", "Closed with Ctrl+C", sep="\n")

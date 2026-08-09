@@ -349,8 +349,8 @@ class BaseCallback:
 
         return
 
-    def render(self, h=None, w=None):
-        render_size = self._update_render_sizing(h, w)
+    def render(self, h=None, w=None, stretch=False):
+        render_size = self._update_render_sizing(h, w, stretch=stretch)
         frame = self._render_up_to_size(render_size.h, render_size.w)
 
         # Sanity check that render target did what it was told to do...
@@ -370,15 +370,29 @@ class BaseCallback:
         class_name = self.__class__.__name__
         raise NotImplementedError(f"Must implement '_render_up_to_size' function ({class_name})")
 
-    def _update_render_sizing(self, h=None, w=None) -> RenderTargetSize:
+    def _update_render_sizing(self, h=None, w=None, stretch=False) -> RenderTargetSize:
 
         if h is not None and w is not None:
-            # If both sizes are given, treat them as 'max height & width' settings
-            # -> Compute outcomes for both cases independently, and pick the one that ends up smaller overall
-            alt_w = self._get_width_given_height(h)
-            alt_h = self._get_height_given_width(w)
-            fewer_pixels_with_alt_w = (alt_w * h) < (alt_h * w)
-            h, w = (h, alt_w) if fewer_pixels_with_alt_w else (alt_h, w)
+            if stretch:
+                # Fill mode: use the given height & width exactly, so the rendered
+                # output fills the window (rather than preserving this element's
+                # natural aspect ratio). Space is distributed using the children's
+                # last-known sizes, which keeps the two axes independent: resizing
+                # the width only affects widths, and resizing the height only
+                # affects heights (no proportional reflow in the other axis).
+                # Children are pre-sized once, only if they have never been sized.
+                have_unsized_children = any(
+                    child._rdr.size.h == 0 and child._rdr.size.w == 0 for child in self._cb_child_list
+                )
+                if have_unsized_children:
+                    self._get_height_given_width(w)
+            else:
+                # If both sizes are given, treat them as 'max height & width' settings
+                # -> Compute outcomes for both cases independently, and pick the one that ends up smaller overall
+                alt_w = self._get_width_given_height(h)
+                alt_h = self._get_height_given_width(w)
+                fewer_pixels_with_alt_w = (alt_w * h) < (alt_h * w)
+                h, w = (h, alt_w) if fewer_pixels_with_alt_w else (alt_h, w)
 
         elif h is None and w is None:
             h, w = self._get_height_and_width_without_hint()

@@ -279,9 +279,6 @@ window.attach_keypress_callback(KEY.DOWN_ARROW, feature_slider.decrement)
 window.attach_keypress_callback(KEY.RIGHT_ARROW, feature_slider.increment)
 window.attach_keypress_callback(KEY.UP_ARROW, feature_slider.increment)
 
-# For clarity, some additional keypress codes
-KEY_ZOOM_OUT, KEY_ZOOM_IN = ord("-"), ord("=")
-
 # Calculate initial position encoding
 posenc_bchw_tensor = example_posenc_bchw.clone()
 posenc_norm = posenc_bchw_tensor.norm(dim=1).squeeze(0)
@@ -291,6 +288,7 @@ posenc_norm_uint8 = normalize_to_npuint8(posenc_norm)
 feats_uint8 = normalize_to_npuint8(posenc_bchw_tensor[0, 0, :, :])
 
 # *** Main display loop ***
+render_limit_dict = {"h": display_size_px}
 try:
     while True:
 
@@ -342,16 +340,15 @@ try:
         # Render final output
         image_elem.set_image(disp_feats)
         norm_image_elem.set_image(disp_norm)
-        display_image = disp_layout.render(h=display_size_px)
+        display_image = disp_layout.render(**render_limit_dict)
         req_break, keypress = window.show(display_image)
         if req_break:
             break
 
-        # Scale display size up when pressing +/- keys
-        if keypress == KEY_ZOOM_IN:
-            display_size_px = min(display_size_px + 50, 10000)
-        if keypress == KEY_ZOOM_OUT:
-            display_size_px = max(display_size_px - 50, 250)
+        # Handle native window resizes & +/- zoom keys (contents fill the window)
+        render_limit_dict = window.update_fill_render_dict(
+            keypress, disp_layout._rdr.limits.min_w, disp_layout._rdr.limits.min_h
+        )
 
         pass
 

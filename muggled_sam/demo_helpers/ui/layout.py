@@ -51,8 +51,12 @@ class HStack(BaseCallback):
         # Scale child render widths to fit target width if needed
         child_render_w_list = [child._rdr.size.w for child in self]
         total_child_w = sum(child_render_w_list)
-        if total_child_w != w:
+        if total_child_w != w and total_child_w > 0:
             child_render_w_list = [int(w * ch_w / total_child_w) for ch_w in child_render_w_list]
+            # Distribute the rounding remainder so widths sum to the target exactly
+            remainder = w - sum(child_render_w_list)
+            for rem_idx in range(remainder):
+                child_render_w_list[rem_idx % len(child_render_w_list)] += 1
 
         # Have each child item draw itself
         imgs_list = []
@@ -215,8 +219,12 @@ class VStack(BaseCallback):
         # Scale child render heights to fit target height if needed
         child_render_h_list = [child._rdr.size.h for child in self]
         total_child_h = sum(child_render_h_list)
-        if total_child_h != h:
+        if total_child_h != h and total_child_h > 0:
             child_render_h_list = [int(h * ch_h / total_child_h) for ch_h in child_render_h_list]
+            # Distribute the rounding remainder so heights sum to the target exactly
+            remainder = h - sum(child_render_h_list)
+            for rem_idx in range(remainder):
+                child_render_h_list[rem_idx % len(child_render_h_list)] += 1
 
         # Have each child item draw itself
         imgs_list = []
@@ -683,9 +691,10 @@ class OverlayStack(BaseCallback):
         y1 = self._cb_region.y1
 
         # Have base item provide the base frame rendering and overlays handle drawing over-top
+        # (Note: the render size is intentionally left untouched here, so that parent
+        # stacks can use this element's last-known size as a stable sizing proportion!)
         base_frame = self._base_item._render_up_to_size(h, w).copy()
         base_h, base_w = base_frame.shape[0:2]
-        self._rdr.set_render_size(base_h, base_w)
 
         x2, y2 = x1 + base_w, y1 + base_h
         self._base_item._cb_region.update(x1, y1, x2, y2)

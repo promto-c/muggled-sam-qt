@@ -36,6 +36,9 @@ class DisplayWindow:
         self._frame_delay_ms = 1000 // display_fps
         self._last_display_ms = -self._frame_delay_ms
         self._enable_keypress_callbacks = True
+        # Track window client-area dimensions for resize detection
+        # -> Starts as None so the first real image will trigger an initial resizeWindow() call
+        self._prev_window_rect: tuple[int, int, int, int] | None = None
 
         # Allocate variables for use of callbacks
         self._mouse_cbs = CallbackSequencer()
@@ -43,8 +46,12 @@ class DisplayWindow:
         self._keypress_callbacks_dict: dict[int, callable] = {}
 
         # Fill in blank image to begin (otherwise errors before first image can cause UI to freeze!)
-        cv2.namedWindow(self.title, flags=cv2.WINDOW_GUI_NORMAL | cv2.WINDOW_AUTOSIZE)
-        self.show(np.zeros((50, 50, 3), dtype=np.uint8), 100)
+        # NOTE: WINDOW_FREERATIO is required so that the displayed image fills the window
+        # client area (and getWindowImageRect reports the full client size). Without it,
+        # windows default to keeping the image aspect ratio (letterboxing) on resize!
+        cv2.namedWindow(self.title, flags=cv2.WINDOW_GUI_NORMAL | cv2.WINDOW_FREERATIO)
+        cv2.imshow(self.title, np.zeros((50, 50, 3), dtype=np.uint8))
+        cv2.waitKey(1)
 
     def limit_threading(self, thread_limit=1):
         """
@@ -121,9 +128,16 @@ class DisplayWindow:
             time_elapsed_ms = curr_ms - self._last_display_ms
             frame_delay_ms = max(self._frame_delay_ms - time_elapsed_ms, 1)
 
+        # On first real image, resize window to match rendered image size
+        if self._prev_window_rect is None:
+            img_h, img_w = image.shape[:2]
+            if img_h > 50 or img_w > 50:
+                cv2.resizeWindow(self.title, img_w, img_h)
+
         cv2.imshow(self.title, image)
         keypress = cv2.waitKey(int(frame_delay_ms)) & 0xFF
         self._last_display_ms = int(1000 * perf_counter())
+        self._prev_window_rect = cv2.getWindowImageRect(self.title)
 
         # Run keypress callbacks
         request_close = False
@@ -136,6 +150,19 @@ class DisplayWindow:
             pass
 
         return request_close, keypress
+
+    def update_fill_render_dict(self, keypress: int = 0, min_w: int = 0, min_h: int = 0) -> dict[str, int | bool]:
+        """Function which handles window resizing and +/- zoom keys, and returns a dictionary of rendering limits
+        """
+        win_w, win_h = self._prev_window_rect[2], self._prev_window_rect[3]
+        is_zoom_in = keypress == KEY.ZOOM_IN
+        is_zoom_out = keypress == KEY.ZOOM_OUT
+        if is_zoom_in or is_zoom_out:
+            resize_delta = 50 if is_zoom_in else -50
+            win_w, win_h = max(win_w + resize_delta, min_w), max(win_h + resize_delta, min_h)
+            cv2.resizeWindow(self.title, win_w, win_h)
+
+        return {"h": win_h, "w": win_w, "stretch": True}
 
     def imshow(self, image):
         """Wrapper around opencv imshow, fills in 'winname' with the window title"""
@@ -260,6 +287,9 @@ class KEY:
     BACKSPACE = 8
     SPACEBAR = ord(" ")
     TAB = ord("\t")
+
+    ZOOM_IN = ord("=")
+    ZOOM_OUT = ord("-")
 
     SHIFT = 225
     ALT = 233

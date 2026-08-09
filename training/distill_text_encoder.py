@@ -542,8 +542,8 @@ disp_layout = VStack(
 # Render out an image with a target size, to figure out which side we should limit when rendering
 display_size_px = arg_display_size_px
 display_image = disp_layout.render(h=display_size_px, w=display_size_px)
-render_limit_dict = {"h": display_size_px}
-min_display_size_px = min(400, disp_layout._rdr.limits.min_h, arg_display_size_px)
+render_side = "h"
+render_limit_dict = {render_side: display_size_px}
 
 # Create hidden controls (easier to bind to keypresses this way)
 hidden_text_input = ImmediateButton("Enter prompt")
@@ -601,10 +601,6 @@ window.attach_keypress_callback("s", save_to_disk_btn.click)
 window.attach_keypress_callback("m", hidden_show_mask_btn.toggle)
 window.attach_keypress_callback("r", hidden_optim_btn.click)
 window.attach_keypress_callback("l", hidden_list_scores_btn.click)
-
-# For clarity, some additional keypress codes
-KEY_ZOOM_IN = ord("=")
-KEY_ZOOM_OUT = ord("-")
 
 # Some feedback
 print(
@@ -886,13 +882,10 @@ try:
         if req_break:
             break
 
-        # Scale display size up when pressing +/- keys
-        if keypress == KEY_ZOOM_IN:
-            display_size_px = min(display_size_px + 50, 10000)
-            render_limit_dict = {"h": display_size_px}
-        if keypress == KEY_ZOOM_OUT:
-            display_size_px = max(display_size_px - 50, min_display_size_px)
-            render_limit_dict = {"h": display_size_px}
+        # Handle native window resizes & +/- zoom keys (contents fill the window)
+        render_limit_dict = window.update_fill_render_dict(
+            keypress, disp_layout._rdr.limits.min_w, disp_layout._rdr.limits.min_h
+        )
 
         # Print out scores for every text entry to see what's causing the model the most trouble
         if hidden_list_scores_btn.read():
